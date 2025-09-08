@@ -1,0 +1,221 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  name        String?
+  password    String   // Hashed password
+  role        String   @default("user") // user, admin, super_admin
+  isActive    Boolean  @default(true) @map("is_active")
+  isVerified  Boolean  @default(false) @map("is_verified")
+  lastLoginAt DateTime? @map("last_login_at")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  integrations    Integration[]
+  conversations   Conversation[]
+  apiKeys         ApiKey[]
+  channelConfigs  ChannelConfig[]
+  sessions        Session[]
+
+  @@map("users")
+}
+
+model Integration {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  platform    String   // shopify, woocommerce, magento, etc.
+  storeUrl    String   @map("store_url")
+  apiKey      String?  @map("api_key")
+  apiSecret   String?  @map("api_secret")
+  accessToken String?  @map("access_token")
+  isActive    Boolean  @default(true) @map("is_active")
+  lastSync    DateTime? @map("last_sync")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversations Conversation[]
+
+  @@map("integrations")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  userAgent String?  @map("user_agent")
+  ipAddress String?  @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([token])
+  @@index([userId])
+  @@map("sessions")
+}
+
+model Conversation {
+  id            String   @id @default(cuid())
+  userId        String?  @map("user_id")
+  integrationId String?  @map("integration_id")
+  sessionId     String?  @map("session_id")
+  channel       String   @default("web") // web, whatsapp, facebook, instagram
+  channelId     String?  @map("channel_id") // Phone number, Page ID, etc
+  customerName  String?  @map("customer_name")
+  customerPhone String?  @map("customer_phone")
+  customerEmail String?  @map("customer_email")
+  title         String?
+  status        String   @default("active") // active, closed, archived
+  isActive      Boolean  @default(true) @map("is_active")
+  lastMessageAt DateTime @default(now()) @map("last_message_at")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user        User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  integration Integration? @relation(fields: [integrationId], references: [id], onDelete: SetNull)
+  messages    Message[]
+
+  @@index([channel])
+  @@index([status])
+  @@index([sessionId])
+  @@index([channelId])
+  @@map("conversations")
+}
+
+model Message {
+  id             String   @id @default(cuid())
+  conversationId String   @map("conversation_id")
+  role           String   // user, assistant, system
+  content        String   @db.Text
+  messageType    String   @default("text") @map("message_type") // text, image, file, location
+  attachments    Json?    // URLs, file info, etc
+  intent         String?
+  confidence     Float?
+  metadata       Json?
+  processingTime Int?     @map("processing_time") // in milliseconds
+  externalId     String?  @map("external_id") // WhatsApp/Facebook message ID
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  // Relations
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([externalId])
+  @@map("messages")
+}
+
+model Product {
+  id                String   @id @default(cuid())
+  externalId        String   @map("external_id") // Shopify product ID
+  integrationId     String   @map("integration_id")
+  title             String
+  description       String?  @db.Text
+  handle            String?
+  vendor            String?
+  productType       String?  @map("product_type")
+  tags              Json?
+  price             Decimal? @db.Decimal(10, 2)
+  compareAtPrice    Decimal? @map("compare_at_price") @db.Decimal(10, 2)
+  inventoryQuantity Int?     @map("inventory_quantity")
+  sku               String?
+  available         Boolean  @default(true)
+  images            Json?
+  lastSynced        DateTime @map("last_synced") @default(now())
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  @@unique([externalId, integrationId])
+  @@index([integrationId])
+  @@index([title])
+  @@index([available])
+  @@map("products")
+}
+
+model AnalyticsEvent {
+  id            String   @id @default(cuid())
+  userId        String?  @map("user_id")
+  sessionId     String?  @map("session_id")
+  eventType     String   @map("event_type") // search, product_view, message_sent, etc.
+  eventData     Json?    @map("event_data")
+  userAgent     String?  @map("user_agent")
+  ipAddress     String?  @map("ip_address")
+  referrer      String?
+  timestamp     DateTime @default(now())
+
+  @@index([eventType])
+  @@index([userId])
+  @@index([timestamp])
+  @@map("analytics_events")
+}
+
+model ApiKey {
+  id          String   @id @default(cuid())
+  userId      String   @map("user_id")
+  keyValue    String   @unique @map("key_value")
+  domain      String
+  name        String?  // Optional name for the key
+  isActive    Boolean  @default(true) @map("is_active")
+  lastUsed    DateTime? @map("last_used")
+  usageCount  Int      @default(0) @map("usage_count")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, domain])
+  @@index([keyValue])
+  @@index([domain])
+  @@map("api_keys")
+}
+
+model ChannelConfig {
+  id            String   @id @default(cuid())
+  userId        String   @map("user_id")
+  channel       String   // whatsapp, facebook, instagram
+  isActive      Boolean  @default(true) @map("is_active")
+  config        Json     // Channel-specific configuration
+  webhookUrl    String?  @map("webhook_url")
+  accessToken   String?  @map("access_token")
+  phoneNumberId String?  @map("phone_number_id") // For WhatsApp
+  pageId        String?  @map("page_id") // For Facebook/Instagram
+  verifyToken   String?  @map("verify_token")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, channel])
+  @@index([channel])
+  @@map("channel_configs")
+}
+
+model SystemLog {
+  id        String   @id @default(cuid())
+  level     String   // error, warn, info, debug
+  message   String   @db.Text
+  metadata  Json?
+  service   String?  // groq, shopify, cache, etc.
+  timestamp DateTime @default(now())
+
+  @@index([level])
+  @@index([service])
+  @@index([timestamp])
+  @@map("system_logs")
+}
